@@ -13,7 +13,7 @@ from homeassistant.util.percentage import (
     ranged_value_to_percentage,
 )
 
-from .const import DOMAIN, FAN_PRESET_AUTO, POWER_ON, POWER_STANDBY
+from .const import DOMAIN, FAN_PRESET_AUTO, FAN_PRESET_MANUAL, POWER_ON, POWER_STANDBY
 from .coordinator import IQAirDataUpdateCoordinator
 from .entity import IQAirEntity
 
@@ -29,10 +29,10 @@ async def async_setup_entry(
 
 
 class IQAirFan(IQAirEntity, FanEntity):
-    """The purifier: power, fan speed and Auto (Smart Mode)."""
+    """The purifier: power, fan speed, and Auto (Smart Mode) or Manual."""
 
     _attr_name = None
-    _attr_preset_modes = [FAN_PRESET_AUTO]
+    _attr_preset_modes = [FAN_PRESET_AUTO, FAN_PRESET_MANUAL]
     _attr_supported_features = (
         FanEntityFeature.SET_SPEED
         | FanEntityFeature.PRESET_MODE
@@ -77,8 +77,11 @@ class IQAirFan(IQAirEntity, FanEntity):
 
     @property
     def preset_mode(self) -> str | None:
-        """Return Auto while Smart Mode is on."""
-        return FAN_PRESET_AUTO if self.coordinator.remote.get("autoModeEnabled") else None
+        """Return Auto while Smart Mode is on, Manual at a fixed speed."""
+        auto = self.coordinator.remote.get("autoModeEnabled")
+        if auto is None:
+            return None
+        return FAN_PRESET_AUTO if auto else FAN_PRESET_MANUAL
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -121,8 +124,12 @@ class IQAirFan(IQAirEntity, FanEntity):
             await self.async_turn_off()
             return
         level = math.ceil(percentage_to_ranged_value((1, self._max_level), percentage))
-        level = max(1, min(self._max_level, level))
         await self._ensure_on()
+        await self._set_level(level)
+
+    async def _set_level(self, level: int) -> None:
+        """Run at a fixed speed level; the purifier turns Smart Mode off."""
+        level = max(1, min(self._max_level, level))
         optimistic: dict[str, Any] = {"speedLevel": level, "autoModeEnabled": False}
         table = self.coordinator.remote.get("manSpeedTable")
         if isinstance(table, list) and 0 < level <= len(table):
@@ -132,10 +139,20 @@ class IQAirFan(IQAirEntity, FanEntity):
         )
 
     async def async_set_preset_mode(self, preset_mode: str) -> None:
-        """Turn Smart Mode on."""
-        if preset_mode != FAN_PRESET_AUTO:
+        """Auto turns Smart Mode on; Manual holds the speed it's running at."""
+        if preset_mode not in (FAN_PRESET_AUTO, FAN_PRESET_MANUAL):
             raise ValueError(f"Unknown preset mode: {preset_mode}")
         await self._ensure_on()
-        await self.coordinator.async_send_command(
-            {"command": "setAutoMode", "enabled": True}, {"autoModeEnabled": True}
-        )
+        if preset_mode == FAN_PRESET_AUTO:
+            await self.coordinator.async_send_command(
+                {"command": "setAutoMode", "enabled": True}, {"autoModeEnabled": True}
+            )
+            return
+        if not self.coordinator.remote.get("autoModeEnabled"):
+            return  # already Manual
+        level = self.coordinator.current.get("fanSpeed")
+        if not isinstance(level, int) or level <= 0:
+            level = self.coordinator.remote.get("speedLevel")
+        if not isinstance(level, int) or level <= 0:
+            level = 1
+        await self._set_level(level)

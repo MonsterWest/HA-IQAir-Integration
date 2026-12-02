@@ -60,6 +60,7 @@ LIGHT_LEVELS: Final = {1: "Low", 2: "Medium", 3: "High"}
 LIGHT_LEVEL_COMMAND: Final = {1: "low", 2: "medium", 3: "high"}
 
 FAN_PRESET_AUTO: Final = "Auto"
+FAN_PRESET_MANUAL: Final = "Manual"
 
 # --- Session states ---
 SESSION_OK: Final = "ok"
