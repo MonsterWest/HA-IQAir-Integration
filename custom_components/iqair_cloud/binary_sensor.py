@@ -59,8 +59,13 @@ class IQAirControlSignIn(IQAirEntity, BinarySensorEntity):
 
     @property
     def available(self) -> bool:
-        """Stay available even when the status feed is down."""
-        return True
+        """Follow the status feed, but stay up to report an expired sign-in.
+
+        When IQAir can't be reached every entity goes unavailable together, so
+        the device reads as offline (Disconnected Devices counts a device only
+        when all of its entities are unavailable).
+        """
+        return super().available or self.coordinator.session_problem
 
     @property
     def is_on(self) -> bool:
