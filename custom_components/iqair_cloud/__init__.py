@@ -1,27 +1,24 @@
 """The IQAir Cloud integration."""
 from __future__ import annotations
-from typing import Any
 
-import httpx
 import logging
+
+import aiohttp
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
 
-from .api import IQAirApiClient
+from .api import IQAirClient
 from .const import (
-    DOMAIN,
+    CONF_DEVICE_ID,
     CONF_LOGIN_TOKEN,
+    CONF_SESSION_COOKIE,
     CONF_USER_ID,
-    CONF_AUTH_TOKEN,
-    CONF_SERIAL_NUMBER,
-    CONF_API_ENDPOINT,
-    CONF_DEVICE_PREFIX,
-    DEFAULT_API_ENDPOINT,
-    DEFAULT_DEVICE_PREFIX,
-    GRPC_API_HEADERS,
+    DOMAIN,
+    ISSUE_SESSION_EXPIRED,
 )
 from .coordinator import IQAirDataUpdateCoordinator
 
@@ -31,74 +28,63 @@ PLATFORMS: list[Platform] = [
     Platform.FAN,
     Platform.SWITCH,
     Platform.SELECT,
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
 ]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up IQAir Cloud from a config entry."""
     hass.data.setdefault(DOMAIN, {})
-    login_token = entry.data[CONF_LOGIN_TOKEN]
-    user_id = entry.data[CONF_USER_ID]
-    auth_token = entry.data[CONF_AUTH_TOKEN]
-    serial_number = entry.data[CONF_SERIAL_NUMBER]
 
-    # Retrieve options or defaults
-    api_endpoint = entry.options.get(CONF_API_ENDPOINT, DEFAULT_API_ENDPOINT)
-    device_prefix = entry.options.get(CONF_DEVICE_PREFIX, DEFAULT_DEVICE_PREFIX)
+    # A session of its own, with no cookie jar: the sign-in cookie is sent
+    # explicitly and never shared with other integrations. Home Assistant
+    # detaches it when the entry unloads.
+    session = async_create_clientsession(hass, cookie_jar=aiohttp.DummyCookieJar())
 
-    def _create_clients() -> tuple[httpx.AsyncClient, httpx.AsyncClient]:
-        """Create the httpx clients in a thread-safe way."""
-        command_client = httpx.AsyncClient(
-            http2=True,
-            headers={**GRPC_API_HEADERS, "Authorization": f"Bearer {auth_token}"},
-        )
-        state_client = httpx.AsyncClient(headers={"x-login-token": login_token})
-        return command_client, state_client
+    coordinator: IQAirDataUpdateCoordinator | None = None
 
-    command_client, state_client = await hass.async_add_executor_job(_create_clients)
+    @callback
+    def _on_cookie_refresh(cookie: str) -> None:
+        if coordinator is not None:
+            coordinator.persist_refreshed_cookie(cookie)
 
-    api_client = IQAirApiClient(
-        command_client=command_client,
-        state_client=state_client,
-        user_id=user_id,
-        serial_number=serial_number,
-        endpoint=api_endpoint,
-        device_prefix=device_prefix,
+    client = IQAirClient(
+        session,
+        user_id=entry.data[CONF_USER_ID],
+        login_token=entry.data[CONF_LOGIN_TOKEN],
+        session_cookie=entry.data.get(CONF_SESSION_COOKIE),
+        on_cookie_refresh=_on_cookie_refresh,
     )
-
-    coordinator = IQAirDataUpdateCoordinator(
-        hass, api=api_client, device_id=entry.data["device_id"]
-    )
-
-    hass.data[DOMAIN][entry.entry_id] = {
-        "api_client": api_client,
-        "coordinator": coordinator,
-    }
-
+    coordinator = IQAirDataUpdateCoordinator(hass, entry, client, entry.data[CONF_DEVICE_ID])
     await coordinator.async_config_entry_first_refresh()
 
+    hass.data[DOMAIN][entry.entry_id] = {
+        "coordinator": coordinator,
+        # Reload only when options change, not when a refreshed cookie is saved.
+        "options": dict(entry.options),
+    }
+
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-
-    entry.add_update_listener(update_listener)
-
-    async def async_close_clients() -> None:
-        """Close the httpx clients."""
-        await command_client.aclose()
-        await state_client.aclose()
-
-    entry.async_on_unload(async_close_clients)
-
+    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
-    if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        hass.data[DOMAIN].pop(entry.entry_id)
-
+    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unload_ok:
+        hass.data[DOMAIN].pop(entry.entry_id, None)
     return unload_ok
 
 
-async def update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Handle options update."""
-    await hass.config_entries.async_reload(entry.entry_id)
+async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Reload after the Configure screen is saved."""
+    stored = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
+    if stored.get("options") != dict(entry.options):
+        await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Clear this entry's Repairs issue when it is deleted."""
+    ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_SESSION_EXPIRED}_{entry.entry_id}")

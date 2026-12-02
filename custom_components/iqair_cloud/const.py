@@ -1,39 +1,28 @@
 """Constants for the IQAir Cloud integration."""
-from typing import Final
 from datetime import timedelta
+from typing import Final
 
 DOMAIN: Final = "iqair_cloud"
-SCAN_INTERVAL = timedelta(seconds=30)
+SCAN_INTERVAL: Final = timedelta(seconds=30)
 
-# --- Configuration Keys ---
+# How often the dashboard sign-in is checked without sending a command.
+SESSION_CHECK_INTERVAL: Final = timedelta(hours=6)
+
+# How long a value set from Home Assistant is kept while IQAir's status
+# feed catches up, so the entity doesn't flip back to the old value.
+OPTIMISTIC_HOLD_SECONDS: Final = 90
+
+# --- Configuration keys ---
 CONF_EMAIL: Final = "email"
 CONF_PASSWORD: Final = "password"
 CONF_LOGIN_TOKEN: Final = "login_token"
 CONF_USER_ID: Final = "user_id"
-CONF_AUTH_TOKEN: Final = "auth_token"
 CONF_DEVICE_ID: Final = "device_id"
 CONF_SERIAL_NUMBER: Final = "serial_number"
-CONF_API_ENDPOINT: Final = "api_endpoint"
-CONF_DEVICE_PREFIX: Final = "device_prefix"
+CONF_SESSION_COOKIE: Final = "session_cookie"
 
-# --- API Service Choices ---
-API_SERVICE_UI2: Final = "grpc.ui2.v1.UI2Service"
-API_SERVICE_KLR: Final = "grpc.klr.v1.KLRService"
-
-# --- Defaults ---
-DEFAULT_API_ENDPOINT: Final = API_SERVICE_UI2
-DEFAULT_DEVICE_PREFIX: Final = "UI2"
-
-# --- gRPC API Details ---
-GRPC_API_BASE_URL: Final = "https://cloud-api.iqair.io/"
-GRPC_API_HEADERS: Final = {
-    "Content-Type": "application/grpc-web-text",
-    "X-User-Agent": "grpc-web-javascript/0.1",
-    "Accept": "application/grpc-web-text",
-}
-
-# --- Web API Details ---
-DASHBOARD_URL: Final = "https://dashboard.iqair.com/"
+# --- IQAir web endpoints ---
+# Status feed (read-only), authenticated with the account's login token.
 WEB_API_SIGNIN_URL: Final = "https://website-api.airvisual.com/v2/auth/signin/by/email"
 WEB_API_URL: Final = "https://website-api.airvisual.com/v2/users/{user_id}/devices"
 WEB_API_PARAMS: Final = {
@@ -44,25 +33,38 @@ WEB_API_PARAMS: Final = {
     "language": "en",
 }
 
-# --- API Endpoints ---
-ENDPOINT_FAN_SPEED: Final = "/SetFanSpeed"
-ENDPOINT_POWER: Final = "/SetPowerMode"
-ENDPOINT_LIGHT_INDICATOR: Final = "/SetLightIndicator"
-ENDPOINT_LIGHT_LEVEL: Final = "/SetLightLevel"
-ENDPOINT_AUTO_MODE: Final = "/SetAutoMode"
-ENDPOINT_AUTO_MODE_PROFILE: Final = "/SetAutoModeProfile"
-ENDPOINT_LOCKS: Final = "/SetDefaultLocks"
+# Controls, sent the way dashboard.iqair.com sends them, authenticated with
+# the dashboard's "session" sign-in cookie.
+DASHBOARD_BASE_URL: Final = "https://dashboard.iqair.com"
+DASHBOARD_DEVICE_PATH: Final = "/personal/devices/{device_id}"
+DASHBOARD_COMMAND_PATH: Final = DASHBOARD_DEVICE_PATH + "/remote-control/command"
+DASHBOARD_HEADERS: Final = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+    ),
+    "Accept": "*/*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Origin": DASHBOARD_BASE_URL,
+}
+SESSION_COOKIE_NAME: Final = "session"
 
-# --- gRPC Payload Fields ---
-FIELD_POWER: Final = 0x10
-FIELD_FAN_SPEED: Final = 0x18
-FIELD_FAN_SPEED_PERCENT: Final = 0x1A  # Assumed field for percentage control. Probably need to change this but would need a device to see what it is.
-FIELD_LIGHT_INDICATOR: Final = 0x10
-FIELD_LIGHT_LEVEL: Final = 0x10
-FIELD_AUTO_MODE: Final = 0x10
-FIELD_AUTO_MODE_PROFILE: Final = 0x10
-FIELD_LOCKS: Final = 0x10
+# --- Value mappings (status feed id <-> dashboard command value) ---
+POWER_ON: Final = 2
+POWER_STANDBY: Final = 3
 
-# --- Mappings ---
-LIGHT_LEVEL_MAP: Final = {1: "Low", 2: "Medium", 3: "High"}
-AUTO_MODE_PROFILE_MAP: Final = {1: "Quiet", 2: "Balanced", 3: "Max"}
+AUTO_MODE_PROFILES: Final = {1: "Quiet", 2: "Balanced", 3: "Max"}
+AUTO_MODE_PROFILE_COMMAND: Final = {1: "quiet", 2: "balanced", 3: "max"}
+
+LIGHT_LEVELS: Final = {1: "Low", 2: "Medium", 3: "High"}
+LIGHT_LEVEL_COMMAND: Final = {1: "low", 2: "medium", 3: "high"}
+
+FAN_PRESET_AUTO: Final = "Auto"
+
+# --- Session states ---
+SESSION_OK: Final = "ok"
+SESSION_EXPIRED: Final = "expired"
+SESSION_MISSING: Final = "missing"
+SESSION_UNKNOWN: Final = "unknown"
+
+ISSUE_SESSION_EXPIRED: Final = "session_expired"

@@ -2,35 +2,71 @@
   "config": {
     "step": {
       "user": {
+        "title": "Sign in to IQAir",
         "menu_options": {
-          "credentials": "Email and Password",
-          "tokens": "Manual Tokens"
+          "cookie": "Dashboard sign-in cookie (status and control)",
+          "credentials": "Email and password (status only)"
         },
         "menu_option_descriptions": {
-          "credentials": "The recommended method. The integration will sign in with your email and password to get the necessary tokens.",
-          "tokens": "For advanced users. Manually provide the login token, user ID, and auth token."
+          "cookie": "Paste the \"session\" cookie from dashboard.iqair.com. Needed to control the purifier; it also carries your login for status.",
+          "credentials": "Reads status and sensors. Add a sign-in cookie later under Configure to control the purifier."
         }
       },
-      "tokens": {
+      "cookie": {
+        "title": "Dashboard sign-in cookie",
+        "description": "In Chrome on a computer, sign in at dashboard.iqair.com and open your purifier. Open developer tools (F12), go to Application > Cookies > https://dashboard.iqair.com and copy the Value of the cookie named \"session\". You can also paste a whole Cookie header; only the session cookie is kept.",
         "data": {
-          "auth_token": "Cloud API Auth Token"
+          "session_cookie": "Sign-in cookie"
+        }
+      },
+      "credentials": {
+        "title": "Email and password",
+        "data": {
+          "email": "Email",
+          "password": "Password",
+          "session_cookie": "Sign-in cookie (optional, for control)"
+        }
+      },
+      "select_device": {
+        "title": "Choose the device",
+        "data": {
+          "device_id": "Device"
         }
       }
+    },
+    "error": {
+      "invalid_auth": "IQAir refused the sign-in.",
+      "cannot_connect": "Couldn't reach IQAir.",
+      "no_devices": "No devices were found on this IQAir account.",
+      "invalid_cookie": "That doesn't look like the dashboard's session cookie.",
+      "cookie_unreadable": "The cookie couldn't be read. Copy the whole Value of the \"session\" cookie.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This device is already set up; its sign-in was updated.",
+      "reauth_successful": "Signed in again.",
+      "wrong_account": "That sign-in belongs to a different IQAir account than this device."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Device Configuration",
-        "description": "Configure the API connection settings for your IQAir device.",
+        "title": "Dashboard sign-in",
+        "description": "Controls use your dashboard.iqair.com sign-in cookie. Current state: {state}.\n\nTo replace it, sign in at dashboard.iqair.com in Chrome on a computer, open developer tools (F12) > Application > Cookies > https://dashboard.iqair.com, and copy the Value of the cookie named \"session\". Leave the box empty to keep the current cookie.",
         "data": {
-          "service_select": "API Service",
-          "custom_service": "Custom Service Endpoint (e.g. grpc.ui2.v1.UI2Service)",
-          "prefix_select": "Device Serial Prefix",
-          "custom_prefix": "Custom Serial Prefix (e.g. UI2)",
-          "update_credentials": "Re-authenticate (Clean Login Tokens)"
+          "session_cookie": "New sign-in cookie"
         }
       }
+    },
+    "error": {
+      "invalid_cookie": "That doesn't look like the dashboard's session cookie.",
+      "wrong_account": "That cookie belongs to a different IQAir account than this device."
+    }
+  },
+  "issues": {
+    "session_expired": {
+      "title": "IQAir sign-in expired for {name}",
+      "description": "Home Assistant can still read {name}, but can't control it until you paste a new dashboard sign-in cookie. Open Settings > Devices & services > IQAir Cloud > Configure and follow the steps there."
     }
   }
 }

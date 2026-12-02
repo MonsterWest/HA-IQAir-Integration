@@ -1,3 +1,22 @@
+# IQAir Cloud Integration — dashboard-controls fork
+
+> **This is a modified fork** of [ThioJoe/HA-IQAir-Integration](https://github.com/ThioJoe/HA-IQAir-Integration) (AGPL-3.0), changed in December 2026.
+>
+> IQAir rebuilt dashboard.iqair.com, and its new version no longer exposes the Cloud API auth token the original integration needs to send commands. This fork:
+>
+> - **Sends controls the way the new dashboard does**, to `dashboard.iqair.com/personal/devices/<id>/remote-control/command`, signed in with the dashboard's `session` cookie. A cookie the dashboard re-issues is saved automatically.
+> - **Reads status from IQAir's website API** with your login token, as before. The token is read from the cookie, or comes from email/password sign-in.
+> - **Adds sensors** from the purifier's own readings: PM2.5, CO₂, temperature, humidity, AQI, particle count, current fan speed (including the speed Smart Mode picks), filter life, Wi-Fi signal (off by default) and cloud connection.
+> - **Supports every manual speed** the device reports (the Atem X has 8), plus an **Auto** preset on the fan for Smart Mode.
+> - **Flags an expired sign-in**: a "Control sign-in" problem sensor turns on and a Repairs issue appears. Paste a new cookie under the integration's **Configure** screen.
+> - Fixes the options screen crash on current Home Assistant, and drops the gRPC/httpx code.
+>
+> **Getting the cookie:** in Chrome on a computer, sign in at dashboard.iqair.com and open your purifier. Open developer tools (F12) → Application → Cookies → `https://dashboard.iqair.com`, and copy the **Value** of the cookie named `session`. Treat it like a password.
+>
+> Tested with an Atem X. Only personal (not organization) dashboards are supported.
+
+---
+
 # Home Assistant IQAir Cloud Integration
 
 A Home Assistant integration for controlling IQAir air purifiers via the IQAir Cloud API.
