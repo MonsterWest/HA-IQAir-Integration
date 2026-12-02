@@ -9,6 +9,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import (
     AUTO_MODE_PROFILE_COMMAND,
@@ -30,6 +31,9 @@ class IQAirSelectEntityDescription(SelectEntityDescription):
     command: str
     command_field: str
     command_values: dict[int, str]
+    # Shown when IQAir's status feed doesn't report this setting and it
+    # hasn't been set from Home Assistant yet (the dashboard does the same).
+    assumed_default: str | None = None
 
 
 SELECT_TYPES: tuple[IQAirSelectEntityDescription, ...] = (
@@ -55,6 +59,7 @@ SELECT_TYPES: tuple[IQAirSelectEntityDescription, ...] = (
         command_values=LIGHT_LEVEL_COMMAND,
         options=list(LIGHT_LEVELS.values()),
         entity_category=EntityCategory.CONFIG,
+        assumed_default="Medium",
     ),
 )
 
@@ -69,7 +74,7 @@ async def async_setup_entry(
     async_add_entities(IQAirSelect(coordinator, description) for description in SELECT_TYPES)
 
 
-class IQAirSelect(IQAirEntity, SelectEntity):
+class IQAirSelect(IQAirEntity, SelectEntity, RestoreEntity):
     """A multiple-choice setting of the purifier."""
 
     entity_description: IQAirSelectEntityDescription
@@ -82,12 +87,36 @@ class IQAirSelect(IQAirEntity, SelectEntity):
         """Initialize the select."""
         super().__init__(coordinator, description.key)
         self.entity_description = description
+        # Last known choice, for settings the status feed leaves out
+        # (the Atem X doesn't report its display brightness).
+        self._last_option: str | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the last known choice after a restart."""
+        await super().async_added_to_hass()
+        if (state := await self.async_get_last_state()) is not None:
+            if state.state in self.entity_description.labels.values():
+                self._last_option = state.state
+
+    @property
+    def _reported_option(self) -> str | None:
+        value = self.coordinator.remote.get(self.entity_description.state_key)
+        return self.entity_description.labels.get(value)
 
     @property
     def current_option(self) -> str | None:
-        """Return the current choice."""
-        value = self.coordinator.remote.get(self.entity_description.state_key)
-        return self.entity_description.labels.get(value)
+        """Return the current choice: as reported, else as last set, else assumed."""
+        if (reported := self._reported_option) is not None:
+            self._last_option = reported
+            return reported
+        return self._last_option or self.entity_description.assumed_default
+
+    @property
+    def extra_state_attributes(self) -> dict[str, bool] | None:
+        """Say when the choice isn't reported by the purifier."""
+        if self.entity_description.assumed_default is None:
+            return None
+        return {"reported_by_device": self._reported_option is not None}
 
     async def async_select_option(self, option: str) -> None:
         """Change the setting."""
@@ -105,3 +134,5 @@ class IQAirSelect(IQAirEntity, SelectEntity):
             {"command": desc.command, desc.command_field: desc.command_values[value_id]},
             optimistic,
         )
+        self._last_option = option
+        self.async_write_ha_state()
